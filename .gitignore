@@ -4,6 +4,13 @@
 !.env.example
 config/xendit.php
 
+# Personal/test GCash QR. The real payment QR is environment-specific and must
+# never be committed. Drop the client's QR in on the server (or commit it only
+# after the client approves). config/gcash.php points at this path.
+/GcashQR.jpg
+/GcashQR.jpeg
+/GcashQR.png
+
 # Mail outbox contains customer PII and plaintext booking PINs.
 # Keep the directory deny rule, but never track its contents.
 api/mail/outbox/*
