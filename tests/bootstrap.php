@@ -16,5 +16,6 @@ $root = dirname(__DIR__);
 require_once $root . '/config/password_policy.php';
 require_once $root . '/config/rbac.php';
 require_once $root . '/config/payments.php';
+require_once $root . '/lib/GcashPayment.php';
 require_once $root . '/lib/PdfReport.php';
 require_once $root . '/api/capacity.php';
