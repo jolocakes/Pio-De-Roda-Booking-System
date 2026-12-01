@@ -8,6 +8,7 @@ require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/lookup_guard.php';
 require_once __DIR__ . '/capacity.php';
 require_once __DIR__ . '/../config/payments.php';
+require_once __DIR__ . '/../lib/GcashPayment.php';
 
 $rawInput = file_get_contents('php://input');
 $data = json_decode($rawInput, true);
@@ -40,9 +41,6 @@ try {
 
     pdrLookupRecord($pdo, $reservationId, true);
 
-    // Reconcile gateway invoices whose callback never reached us, otherwise a
-    // paid booking still shows "Unpaid" on this page.
-    pdrSyncXenditPayments($pdo, $reservationId);
     $fresh = $pdo->prepare("SELECT amount_paid, payment_status, payment_method FROM reservations WHERE reservation_id = ?");
     $fresh->execute([$reservationId]);
     $freshRow = $fresh->fetch(PDO::FETCH_ASSOC);
@@ -108,6 +106,43 @@ try {
             && $daysUntilEvent >= PDR_RESCHEDULE_MIN_DAYS
             && $rescheduleCount < PDR_MAX_RESCHEDULES,
     ];
+
+    // GCash review state (same rules as api/payments/status.php). Scoped to
+    // provider='gcash' so historical Xendit rows are ignored. Wrapped so an
+    // install without the payments table still returns the booking.
+    $pendingReview = false;
+    $latestPayment = null;
+    try {
+        $latestStmt = $pdo->prepare(
+            "SELECT status, provider_reference, created_at, raw_response
+               FROM payments
+              WHERE reservation_id = ? AND provider = 'gcash'
+              ORDER BY id DESC
+              LIMIT 1"
+        );
+        $latestStmt->execute([$reservationId]);
+        $latestRow = $latestStmt->fetch(PDO::FETCH_ASSOC);
+        if ($latestRow) {
+            $latestPayment = [
+                'status'          => $latestRow['status'],
+                'reference'       => $latestRow['provider_reference'],
+                'submittedAt'     => $latestRow['created_at'],
+                'rejectionReason' => pdrGcashReviewNote($latestRow['raw_response'] ?? null),
+            ];
+        }
+
+        $reviewStmt = $pdo->prepare(
+            "SELECT COUNT(*) FROM payments
+              WHERE reservation_id = ? AND provider = 'gcash' AND status = 'For Review'"
+        );
+        $reviewStmt->execute([$reservationId]);
+        $pendingReview = (int) $reviewStmt->fetchColumn() > 0;
+    } catch (Throwable $reviewErr) {
+        error_log('lookup_reservation review state: ' . $reviewErr->getMessage());
+    }
+
+    $customerView['pendingReview'] = $pendingReview;
+    $customerView['latestPayment'] = $latestPayment;
 
     echo json_encode(['ok' => true, 'reservation' => $customerView]);
 

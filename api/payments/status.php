@@ -7,6 +7,7 @@ header('Content-Type: application/json');
 require_once __DIR__ . '/../../config/db.php';
 require_once __DIR__ . '/../lookup_guard.php';
 require_once __DIR__ . '/../../config/payments.php';
+require_once __DIR__ . '/../../lib/GcashPayment.php';
 
 $raw = file_get_contents('php://input');
 $data = json_decode($raw, true) ?: [];
@@ -24,6 +25,18 @@ if ($lock !== null) {
     pdrLookupReject($lock);
 }
 
+// GCash display details are config-only, so they are available even when the
+// ledger columns are still missing (the fallback branch below reuses them).
+$gcashConfig    = pdrGcashConfig();
+$depositPercent = (int) ($gcashConfig['deposit_percent'] ?? 50);
+$gcash = [
+    'accountName'      => (string) ($gcashConfig['account_name'] ?? ''),
+    'accountNumber'    => (string) ($gcashConfig['account_number'] ?? ''),
+    'qrImage'          => (string) ($gcashConfig['qr_image'] ?? ''),
+    'qrImageAvailable' => is_file(dirname(__DIR__, 2) . '/' . (string) ($gcashConfig['qr_image'] ?? '')),
+    'demoMode'         => (bool) ($gcashConfig['demo_mode'] ?? true),
+];
+
 try {
     $stmt = $pdo->prepare("SELECT reservation_id, booking_pin_hash, status, estimated_total, payment_status, amount_paid, payment_method FROM reservations WHERE reservation_id = ?");
     $stmt->execute([$reservationId]);
@@ -37,10 +50,6 @@ try {
 
     pdrLookupRecord($pdo, $reservationId, true);
 
-    // The gateway callback may never arrive (webhook tunnel down, PC asleep,
-    // rotated hostname). Ask Xendit about any still-Pending invoice so a paid
-    // checkout is reflected here immediately instead of staying "Unpaid".
-    pdrSyncXenditPayments($pdo, $reservationId);
     $fresh = $pdo->prepare("SELECT payment_status, amount_paid, payment_method FROM reservations WHERE reservation_id = ?");
     $fresh->execute([$reservationId]);
     $freshRow = $fresh->fetch(PDO::FETCH_ASSOC);
@@ -52,20 +61,45 @@ try {
     $paid = (float)($res['amount_paid'] ?? 0);
     $balance = max(0.0, round($est - $paid, 2));
 
-    $depositPercent = 50;
-    $xenditConfig = __DIR__ . '/../../config/xendit.php';
-    if (is_file($xenditConfig)) {
-        $xc = require $xenditConfig;
-        $depositPercent = (int)($xc['deposit_percent'] ?? 50);
-    }
-
     $p = $pdo->prepare("SELECT id, provider, provider_reference, amount, payment_type, payment_channel, status, created_at, paid_at FROM payments WHERE reservation_id = ? ORDER BY id DESC LIMIT 10");
     $p->execute([$reservationId]);
     $payments = $p->fetchAll(PDO::FETCH_ASSOC);
 
+    // GCash review state: the newest submission plus whether one is still open.
+    // Both queries are scoped to provider='gcash' so historical Xendit rows
+    // never drive the customer-facing state.
+    $latestStmt = $pdo->prepare(
+        "SELECT status, provider_reference, created_at, raw_response
+           FROM payments
+          WHERE reservation_id = ? AND provider = 'gcash'
+          ORDER BY id DESC
+          LIMIT 1"
+    );
+    $latestStmt->execute([$reservationId]);
+    $latestRow = $latestStmt->fetch(PDO::FETCH_ASSOC);
+    $latestPayment = null;
+    if ($latestRow) {
+        $latestPayment = [
+            'status'          => $latestRow['status'],
+            'reference'       => $latestRow['provider_reference'],
+            'submittedAt'     => $latestRow['created_at'],
+            'rejectionReason' => pdrGcashReviewNote($latestRow['raw_response'] ?? null),
+        ];
+    }
+
+    $reviewStmt = $pdo->prepare(
+        "SELECT COUNT(*) FROM payments
+          WHERE reservation_id = ? AND provider = 'gcash' AND status = 'For Review'"
+    );
+    $reviewStmt->execute([$reservationId]);
+    $pendingReview = (int) $reviewStmt->fetchColumn() > 0;
+
     echo json_encode([
         'ok' => true,
         'depositPercent' => $depositPercent,
+        'gcash' => $gcash,
+        'pendingReview' => $pendingReview,
+        'latestPayment' => $latestPayment,
         'reservation' => [
             'reservationId' => $res['reservation_id'],
             'status'        => $res['status'],
@@ -88,7 +122,9 @@ try {
             http_response_code(404); echo json_encode(['ok'=>false,'reason'=>'NOT_FOUND']); exit();
         }
         pdrLookupRecord($pdo, $reservationId, true);
-        echo json_encode(['ok'=>true,'reservation'=>[
+        echo json_encode(['ok'=>true,'depositPercent'=>$depositPercent,'gcash'=>$gcash,
+            'pendingReview'=>false,'latestPayment'=>null,
+            'reservation'=>[
             'reservationId'=>$res['reservation_id'],'status'=>$res['status'],
             'estimatedTotal'=>(float)$res['estimated_total'],'amountPaid'=>0,
             'balance'=>(float)$res['estimated_total'],'paymentStatus'=>'Unpaid',

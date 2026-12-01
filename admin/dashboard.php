@@ -204,7 +204,7 @@ try {
     }
 
     try {
-        $reviewStmt = $pdo->query("SELECT COUNT(*) FROM payments WHERE status = 'For Review'");
+        $reviewStmt = $pdo->query("SELECT COUNT(*) FROM payments WHERE status = 'For Review' AND provider = 'gcash'");
         $paymentsForReviewCount = (int) $reviewStmt->fetchColumn();
     } catch (Throwable $e) {
         $paymentsForReviewCount = 0;

@@ -49,7 +49,7 @@ if ($reservationId === '') {
                 $payments = $payStmt->fetchAll(PDO::FETCH_ASSOC);
 
                 foreach ($payments as $p) {
-                    if (in_array($p['status'], ['Verified', 'For Review'], true)) {
+                    if (($p['status'] ?? '') === 'Verified') {
                         $amount = (float) ($p['paid_amount'] ?? 0);
                         if ($amount <= 0) {
                             $amount = (float) ($p['amount'] ?? 0);
