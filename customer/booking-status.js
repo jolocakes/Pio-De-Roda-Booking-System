@@ -229,6 +229,10 @@
 
           <h3 class="bs-section-title">PAYMENT</h3>
           ${row("Payment Status", val(reservation.paymentStatus || "Unpaid"))}
+          ${reservation.pendingReview ? row("Payment Proof", "Awaiting staff verification") : ""}
+          ${(!reservation.pendingReview && reservation.latestPayment && reservation.latestPayment.status === "Rejected")
+              ? row("Payment Proof", "Rejected — " + esc(reservation.latestPayment.rejectionReason || "please re-submit"))
+              : ""}
           ${row("Amount Paid", money(reservation.amountPaid))}
           ${row("Balance", money(reservation.balance))}
           ${optRow("Payment Method", reservation.paymentMethod)}
