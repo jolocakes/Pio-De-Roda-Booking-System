@@ -307,7 +307,14 @@ Expected: `Applying 012_gcash_payment_proof.sql` and `recorded 012_gcash_payment
 Run:
 
 ```powershell
-C:\xampp\php\php.exe -r 'require "config/db.php"; var_dump($pdo->query("SHOW COLUMNS FROM payments LIKE ''proof_image''")->fetch());'
+@'
+<?php
+require 'config/db.php';
+$r = $pdo->query("SHOW COLUMNS FROM payments LIKE 'proof_image'")->fetch();
+var_dump($r['Field'], $r['Type']);
+'@ | Set-Content -Encoding UTF8 "$env:TEMP\pdr-check.php"
+C:\xampp\php\php.exe "$env:TEMP\pdr-check.php"
+Remove-Item "$env:TEMP\pdr-check.php"
 ```
 
 Expected: an array with `Field => proof_image`, `Type => varchar(255)`.
