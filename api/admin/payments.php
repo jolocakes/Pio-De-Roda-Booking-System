@@ -5,11 +5,14 @@
  *   GET  ?q=&status=&page=&per_page=      reservations with payment totals
  *   GET  ?picker=1                        compact list for the record modal
  *   GET  ?id=PDR-2026-0001                one reservation + payment history
+ *   GET  ?review=1                        GCash proofs waiting for review
  *   POST { action: "record", ... }        record a manual (cash/GCash/bank) payment
  *   POST { action: "delete", paymentId }  delete a manual payment and recalculate
+ *   POST { action: "approve", paymentId } verify a GCash proof and recalculate
+ *   POST { action: "reject", paymentId, note } reject a GCash proof
  *
- * Xendit rows are written by api/payments/webhook.php. This endpoint never
- * touches gateway rows except by reading them when it recalculates totals.
+ * GCash rows are written by api/payments/submit_proof.php. They are immutable
+ * here except through approve/reject; delete stays limited to manual rows.
  */
 
 header('Content-Type: application/json');
@@ -19,6 +22,7 @@ require_once __DIR__ . '/../../config/csrf.php';
 require_once __DIR__ . '/../../config/audit.php';
 require_once __DIR__ . '/../../config/rbac.php';
 require_once __DIR__ . '/../../config/payments.php';
+require_once __DIR__ . '/../../lib/GcashPayment.php';
 
 pdrSessionStart();
 
@@ -72,10 +76,6 @@ if ($method === 'GET') {
         /* ---------- one reservation + its payment history ---------- */
         $id = trim((string) ($_GET['id'] ?? ''));
         if ($id !== '') {
-            // Settle any invoice Xendit already marked paid but whose webhook
-            // never reached us, so the history modal is never stale.
-            pdrSyncXenditPayments($pdo, $id);
-
             $stmt = $pdo->prepare(
                 "SELECT r.reservation_id, r.customer_name, r.main_service, r.event_date,
                         r.event_time, r.guests, r.status, r.payment_method,
@@ -107,7 +107,8 @@ if ($method === 'GET') {
 
             $paymentsStmt = $pdo->prepare(
                 "SELECT id, provider, provider_reference, external_id, amount, paid_amount,
-                        payment_type, payment_channel, status, paid_at, created_at
+                        payment_type, payment_channel, proof_image, status, paid_at, created_at,
+                        raw_response
                    FROM payments
                   WHERE reservation_id = ?
                   ORDER BY COALESCE(paid_at, created_at) DESC, id DESC"
@@ -128,6 +129,9 @@ if ($method === 'GET') {
                     'status'            => $p['status'],
                     'paidAt'            => $p['paid_at'],
                     'createdAt'         => $p['created_at'],
+                    'proofImage'        => $p['proof_image'] ?: null,
+                    'reviewNote'        => pdrGcashReviewNote($p['raw_response']),
+                    'submittedAt'       => $p['created_at'],
                     // Only manual entries are editable from this screen.
                     'canDelete'         => $p['provider'] === 'manual',
                 ];
@@ -138,6 +142,39 @@ if ($method === 'GET') {
                 'reservation' => pdrAdminPaymentRow($row),
                 'payments'    => $payments,
             ]);
+            exit();
+        }
+
+        /* ---------- GCash proofs waiting for review ---------- */
+        if ((string) ($_GET['review'] ?? '') === '1') {
+            // Stricter than the GET branch: customer names, amounts and GCash
+            // reference numbers are staff-only.
+            pdrRequireApiCapability('manage_payments');
+
+            $stmt = $pdo->query(
+                "SELECT p.id, p.reservation_id, p.amount, p.provider_reference, p.proof_image,
+                        p.created_at, r.customer_name, r.event_date
+                   FROM payments p
+                   JOIN reservations r ON r.reservation_id = p.reservation_id
+                  WHERE p.status = 'For Review' AND p.provider = 'gcash'
+                  ORDER BY p.id ASC"
+            );
+
+            $proofs = [];
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $p) {
+                $proofs[] = [
+                    'id'            => (int) $p['id'],
+                    'reservationId' => $p['reservation_id'],
+                    'customerName'  => $p['customer_name'],
+                    'eventDate'     => $p['event_date'] ?? null,
+                    'amount'        => round((float) $p['amount'], 2),
+                    'reference'     => $p['provider_reference'],
+                    'proofImage'    => $p['proof_image'] ?: null,
+                    'submittedAt'   => $p['created_at'],
+                ];
+            }
+
+            echo json_encode(['ok' => true, 'proofs' => $proofs]);
             exit();
         }
 
@@ -291,47 +328,6 @@ if ($method === 'POST') {
 
     $action = strtolower(trim((string) ($data['action'] ?? '')));
 
-    /* ---------- reconcile Pending Xendit invoices with the gateway ---------- */
-    if ($action === 'sync') {
-        $reservationId = trim((string) ($data['reservationId'] ?? ''));
-
-        if ($reservationId !== '') {
-            $ids = [$reservationId];
-        } else {
-            $q = $pdo->query(
-                "SELECT DISTINCT reservation_id
-                   FROM payments
-                  WHERE provider = 'xendit' AND status = 'Pending'
-                  ORDER BY reservation_id
-                  LIMIT 10"
-            );
-            $ids = $q->fetchAll(PDO::FETCH_COLUMN);
-        }
-
-        $checked = 0;
-        $settled = 0;
-        foreach ($ids as $rid) {
-            $r = pdrSyncXenditPayments($pdo, (string) $rid);
-            $checked += (int) $r['checked'];
-            $settled += (int) $r['settled'];
-        }
-
-        if ($settled > 0) {
-            pdrAudit($pdo, 'payment.sync', 'payments', null, [
-                'reservations' => count($ids),
-                'settled'      => $settled,
-            ]);
-        }
-
-        echo json_encode([
-            'ok'           => true,
-            'reservations' => count($ids),
-            'checked'      => $checked,
-            'settled'      => $settled,
-        ]);
-        exit();
-    }
-
     /* ---------- delete a manual payment ---------- */
     if ($action === 'delete') {
         $paymentId = (int) ($data['paymentId'] ?? 0);
@@ -387,6 +383,219 @@ if ($method === 'POST') {
                 $pdo->rollBack();
             }
             error_log('Admin payment delete error: ' . $e->getMessage());
+            http_response_code(500);
+            echo json_encode(['ok' => false, 'reason' => 'SERVER_ERROR']);
+            exit();
+        }
+    }
+
+    /* ---------- approve a GCash proof ---------- */
+    if ($action === 'approve') {
+        $paymentId = (int) ($data['paymentId'] ?? 0);
+        if ($paymentId <= 0) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'reason' => 'INVALID']);
+            exit();
+        }
+
+        try {
+            $pdo->beginTransaction();
+
+            // Lock the proof so two staff cannot verify it twice.
+            $sel = $pdo->prepare(
+                "SELECT id, reservation_id, amount, status, provider
+                   FROM payments
+                  WHERE id = ?
+                  FOR UPDATE"
+            );
+            $sel->execute([$paymentId]);
+            $payment = $sel->fetch(PDO::FETCH_ASSOC);
+
+            if (!$payment) {
+                $pdo->rollBack();
+                http_response_code(404);
+                echo json_encode(['ok' => false, 'reason' => 'NOT_FOUND']);
+                exit();
+            }
+            if ($payment['provider'] !== 'gcash' || $payment['status'] !== 'For Review') {
+                $pdo->rollBack();
+                http_response_code(409);
+                echo json_encode(['ok' => false, 'reason' => 'NOT_REVIEWABLE']);
+                exit();
+            }
+
+            $reservationId = (string) $payment['reservation_id'];
+
+            // Lock the reservation so a concurrent manual record cannot collect
+            // the same balance.
+            $lock = $pdo->prepare(
+                "SELECT status
+                   FROM reservations
+                  WHERE reservation_id = ?
+                  FOR UPDATE"
+            );
+            $lock->execute([$reservationId]);
+            $reservation = $lock->fetch(PDO::FETCH_ASSOC);
+
+            if (!$reservation) {
+                $pdo->rollBack();
+                http_response_code(404);
+                echo json_encode(['ok' => false, 'reason' => 'NOT_FOUND']);
+                exit();
+            }
+            if (!in_array((string) $reservation['status'], ['Pending', 'Confirmed', 'Completed'], true)) {
+                $pdo->rollBack();
+                http_response_code(409);
+                echo json_encode(['ok' => false, 'reason' => 'NOT_PAYABLE']);
+                exit();
+            }
+
+            $amount = round((float) $payment['amount'], 2);
+
+            // Re-derive the balance from Verified rows. A proof that no longer
+            // fits (staff recorded a manual payment while it waited) is refused
+            // instead of over-collecting.
+            $totals = pdrRecomputeReservationPayment($pdo, $reservationId);
+            if ($totals === null) {
+                $pdo->rollBack();
+                http_response_code(404);
+                echo json_encode(['ok' => false, 'reason' => 'NOT_FOUND']);
+                exit();
+            }
+            $balance = (float) $totals['balance'];
+            if ($amount > $balance + 0.01) {
+                $pdo->rollBack();
+                http_response_code(409);
+                echo json_encode([
+                    'ok'      => false,
+                    'reason'  => 'EXCEEDS_BALANCE',
+                    'balance' => $balance,
+                ]);
+                exit();
+            }
+
+            $upd = $pdo->prepare(
+                "UPDATE payments
+                    SET status = 'Verified', paid_amount = amount, paid_at = NOW(),
+                        payment_channel = 'GCash'
+                  WHERE id = ? AND status = 'For Review' AND provider = 'gcash'"
+            );
+            $upd->execute([$paymentId]);
+            if ($upd->rowCount() !== 1) {
+                $pdo->rollBack();
+                http_response_code(409);
+                echo json_encode(['ok' => false, 'reason' => 'NOT_REVIEWABLE']);
+                exit();
+            }
+
+            $pdo->prepare(
+                "UPDATE reservations SET payment_method = 'GCash' WHERE reservation_id = ?"
+            )->execute([$reservationId]);
+
+            // Recompute again so the response carries the post-approval totals.
+            $totals = pdrRecomputeReservationPayment($pdo, $reservationId);
+
+            $pdo->commit();
+
+            pdrAudit($pdo, 'payment.approve', 'payment', (string) $paymentId, [
+                'reservationId' => $reservationId,
+                'amount'        => $amount,
+            ]);
+
+            echo json_encode([
+                'ok'          => true,
+                'reservation' => $totals,
+            ]);
+            exit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('Admin payment approve error: ' . $e->getMessage());
+            http_response_code(500);
+            echo json_encode(['ok' => false, 'reason' => 'SERVER_ERROR']);
+            exit();
+        }
+    }
+
+    /* ---------- reject a GCash proof ---------- */
+    if ($action === 'reject') {
+        $paymentId = (int) ($data['paymentId'] ?? 0);
+        $note = trim((string) ($data['note'] ?? ''));
+
+        if ($paymentId <= 0) {
+            http_response_code(400);
+            echo json_encode(['ok' => false, 'reason' => 'INVALID']);
+            exit();
+        }
+        if (mb_strlen($note) > 255) {
+            $note = mb_substr($note, 0, 255);
+        }
+
+        try {
+            $pdo->beginTransaction();
+
+            $sel = $pdo->prepare(
+                "SELECT id, reservation_id, status, provider, raw_response
+                   FROM payments
+                  WHERE id = ?
+                  FOR UPDATE"
+            );
+            $sel->execute([$paymentId]);
+            $payment = $sel->fetch(PDO::FETCH_ASSOC);
+
+            if (!$payment) {
+                $pdo->rollBack();
+                http_response_code(404);
+                echo json_encode(['ok' => false, 'reason' => 'NOT_FOUND']);
+                exit();
+            }
+            if ($payment['provider'] !== 'gcash' || $payment['status'] !== 'For Review') {
+                $pdo->rollBack();
+                http_response_code(409);
+                echo json_encode(['ok' => false, 'reason' => 'NOT_REVIEWABLE']);
+                exit();
+            }
+
+            $reservationId = (string) $payment['reservation_id'];
+
+            // Keep the submission metadata; the note is what the customer sees.
+            $raw = json_decode((string) ($payment['raw_response'] ?? ''), true);
+            if (!is_array($raw)) {
+                $raw = [];
+            }
+            $raw['review_note'] = $note;
+            $raw['reviewed_by'] = (string) ($_SESSION['admin_username'] ?? '');
+            $raw['reviewed_at'] = date('Y-m-d H:i:s');
+            $rawJson = json_encode($raw, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+            $upd = $pdo->prepare(
+                "UPDATE payments
+                    SET status = 'Rejected', raw_response = ?
+                  WHERE id = ? AND status = 'For Review' AND provider = 'gcash'"
+            );
+            $upd->execute([$rawJson, $paymentId]);
+            if ($upd->rowCount() !== 1) {
+                $pdo->rollBack();
+                http_response_code(409);
+                echo json_encode(['ok' => false, 'reason' => 'NOT_REVIEWABLE']);
+                exit();
+            }
+
+            $pdo->commit();
+
+            pdrAudit($pdo, 'payment.reject', 'payment', (string) $paymentId, [
+                'reservationId' => $reservationId,
+                'note'          => $note,
+            ]);
+
+            echo json_encode(['ok' => true]);
+            exit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('Admin payment reject error: ' . $e->getMessage());
             http_response_code(500);
             echo json_encode(['ok' => false, 'reason' => 'SERVER_ERROR']);
             exit();
