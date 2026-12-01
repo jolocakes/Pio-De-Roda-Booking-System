@@ -279,7 +279,8 @@ function renderCalendar() {
 
         let eventsHTML = `<div class="day-number">${i}</div>`;
         // Show every status here. Availability still uses the separate
-        // capacity endpoint, which only counts Pending and Confirmed bookings.
+        // capacity endpoint, which only counts Confirmed bookings — Pending
+        // requests do not hold a slot.
         const dayEvents = eventsData.filter(e => e.date === dateString);
 
         // Same rules as the customer calendars: a date is CLOSED only when
@@ -369,7 +370,7 @@ function updateSidePanels(dateStr) {
     if (availDateLabel) availDateLabel.innerText = formattedDate;
 
     // 2. Show every booking on the selected day. The availability panel
-    //    below still counts only Pending/Confirmed via api/availability.php.
+    //    below still counts only Confirmed bookings via api/availability.php.
     const dayEvents = eventsData.filter(e => e.date === dateStr);
 
     // Update Schedule Details Container (by id — no fragile card indexing)
@@ -406,7 +407,8 @@ function updateSidePanels(dateStr) {
     }
 
     // 3. Availability panel — per-service rules, read from the same payload
-    //    the customer side uses. No global "2 per day" cap any more.
+    //    the customer side uses. A date closes once 2 bookings are Confirmed
+    //    (Pending requests are not counted).
     const availCard = document.getElementById('venueAvailabilityCard');
     if (availCard) {
         const meta = avail.meta[dateStr] || { count: 0, hasVenue: false, taken: false };

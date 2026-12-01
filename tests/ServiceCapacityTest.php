@@ -28,6 +28,14 @@ final class ServiceCapacityTest extends TestCase
         return ['time' => $time, 'duration' => $duration];
     }
 
+    public function testOnlyConfirmedBookingsHoldCapacity(): void
+    {
+        // Pending is an active status for staff views, but it must not reserve
+        // a slot: a date stays bookable until two bookings are Confirmed.
+        self::assertSame(['Confirmed'], pdrCapacityStatuses());
+        self::assertSame(['Pending', 'Confirmed'], pdrActiveStatuses());
+    }
+
     public function testMinutesOfDayParsesOfferedSlots(): void
     {
         self::assertSame(8 * 60, pdrMinutesOfDay('08:00'));

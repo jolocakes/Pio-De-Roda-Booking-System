@@ -3,11 +3,12 @@
  * Booking capacity rules — the single source of truth for availability.
  *
  * POLICY:
- *   1. Global daily cap: at most PDR_MAX_DAILY_BOOKINGS (2) active bookings per
- *      date across all services. When reached, the date is unavailable.
+ *   1. Global daily cap: at most PDR_MAX_DAILY_BOOKINGS (2) *Confirmed* bookings
+ *      per date across all services. Pending requests do not occupy capacity,
+ *      so a date stays bookable until two bookings are actually confirmed.
  *   2. Each service has a duration in minutes. A booking occupies
  *      [start, start + duration).
- *   3. `max_per_day` — how many active bookings of that service a date may
+ *   3. `max_per_day` — how many confirmed bookings of that service a date may
  *      hold. NULL means no service-specific daily cap (global cap still applies).
  *   4. `max_concurrent` — how many bookings of that service may overlap in
  *      time. NULL means no concurrency cap.
@@ -23,7 +24,8 @@
 // override these (staff may accept a late booking by phone).
 define('PDR_MIN_LEAD_DAYS', 3);
 define('PDR_MAX_HORIZON_DAYS', 365);
-// Business rule: maximum active (Pending/Confirmed) bookings per date across all services.
+// Business rule: maximum Confirmed bookings per date across all services.
+// Pending requests do not count toward this cap.
 define('PDR_MAX_DAILY_BOOKINGS', 2);
 
 // T-37: self-service policy (customer, with Reservation ID + PIN).
@@ -31,14 +33,29 @@ define('PDR_CANCEL_MIN_DAYS', 7);
 define('PDR_RESCHEDULE_MIN_DAYS', 3);
 define('PDR_MAX_RESCHEDULES', 1);
 
-// Statuses that occupy a slot. Cancelled/Completed/Rejected free the slot.
+/**
+ * Statuses that hold capacity. Only a Confirmed booking reserves a date/time.
+ * A Pending request is deliberately excluded: customers may keep booking a
+ * date while earlier requests await staff confirmation. Once
+ * PDR_MAX_DAILY_BOOKINGS bookings are Confirmed, the date closes.
+ * Cancelled/Completed/Rejected free the slot.
+ */
+function pdrCapacityStatuses() {
+    return ['Confirmed'];
+}
+
+/**
+ * Statuses staff treat as "active" for display and reporting. Pending is
+ * included here even though it does not occupy capacity; use
+ * pdrCapacityStatuses() for any "can this be booked?" decision.
+ */
 function pdrActiveStatuses() {
     return ['Pending', 'Confirmed'];
 }
 
-/** Total active bookings on a date (all services), optionally excluding one reservation. */
-function pdrActiveBookingCount($pdo, $eventDate, ?string $excludeReservationId = null): int {
-    $statuses = pdrActiveStatuses();
+/** Total capacity-holding (Confirmed) bookings on a date, optionally excluding one reservation. */
+function pdrCapacityBookingCount($pdo, $eventDate, ?string $excludeReservationId = null): int {
+    $statuses = pdrCapacityStatuses();
     $in = implode(',', array_fill(0, count($statuses), '?'));
     $stmt = $pdo->prepare(
         "SELECT COUNT(*) FROM reservations
@@ -272,9 +289,9 @@ function pdrDaysUntilDate($eventDate): int {
    ========================================================================== */
 
 /**
- * Active bookings of one service on one date, as ['time' => 'HH:MM',
- * 'duration' => minutes] entries. Legacy rows with a NULL service_id are
- * matched by service name.
+ * Confirmed (capacity-holding) bookings of one service on one date, as
+ * ['time' => 'HH:MM', 'duration' => minutes] entries. Pending requests are
+ * excluded. Legacy rows with a NULL service_id are matched by service name.
  */
 function pdrServiceBookings($pdo, $eventDate, string $serviceId, ?string $excludeReservationId = null): array {
     $rules = pdrServiceRules($pdo);
@@ -284,7 +301,7 @@ function pdrServiceBookings($pdo, $eventDate, string $serviceId, ?string $exclud
     $name = $rules[$serviceId]['name'];
     $duration = $rules[$serviceId]['duration'];
 
-    $statuses = pdrActiveStatuses();
+    $statuses = pdrCapacityStatuses();
     $in = implode(',', array_fill(0, count($statuses), '?'));
     $stmt = $pdo->prepare(
         "SELECT event_time
@@ -372,8 +389,8 @@ function pdrServiceDateStatus($pdo, $eventDate, string $serviceId, ?string $excl
         ];
     }
 
-    // Global business rule: at most PDR_MAX_DAILY_BOOKINGS active bookings per date.
-    $totalActive = pdrActiveBookingCount($pdo, $eventDate, $excludeReservationId);
+    // Global business rule: at most PDR_MAX_DAILY_BOOKINGS confirmed bookings per date.
+    $totalActive = pdrCapacityBookingCount($pdo, $eventDate, $excludeReservationId);
     if ($totalActive >= PDR_MAX_DAILY_BOOKINGS) {
         return [
             'taken'           => true,
@@ -482,8 +499,8 @@ function pdrDateTaken($pdo, $eventDate, ?string $excludeReservationId = null, ?s
         ];
     }
 
-    // Count every active booking that date, regardless of service.
-    $statuses = pdrActiveStatuses();
+    // Count every confirmed booking that date, regardless of service.
+    $statuses = pdrCapacityStatuses();
     $in = implode(',', array_fill(0, count($statuses), '?'));
     $countStmt = $pdo->prepare(
         "SELECT COUNT(*) FROM reservations WHERE event_date = ? AND status IN ($in)"
@@ -548,13 +565,13 @@ function pdrTakenTimes($pdo, $eventDate, $mainService, ?string $excludeReservati
  *   timeSlots => the offered 'HH:MM' starts
  */
 function pdrAvailabilityPayload($pdo, $year, $month) {
-    $statuses = pdrActiveStatuses();
+    $statuses = pdrCapacityStatuses();
     $in = implode(',', array_fill(0, count($statuses), '?'));
     $rules = pdrServiceRules($pdo);
     $slots = pdrTimeSlots();
 
-    // All active bookings in the month, with the service resolved for legacy
-    // rows that predate service_id.
+    // All confirmed bookings in the month, with the service resolved for
+    // legacy rows that predate service_id.
     $stmt = $pdo->prepare(
         "SELECT event_date, event_time, service_id, main_service
            FROM reservations
@@ -626,8 +643,8 @@ function pdrAvailabilityPayload($pdo, $year, $month) {
             ];
         }
 
-        // Global business rule: max PDR_MAX_DAILY_BOOKINGS active bookings per date.
-        // When reached, no service can take the date.
+        // Global business rule: max PDR_MAX_DAILY_BOOKINGS confirmed bookings per
+        // date. When reached, no service can take the date.
         $globalFull = $total >= PDR_MAX_DAILY_BOOKINGS;
         if ($globalFull) {
             foreach ($rules as $serviceId => $rule) {
