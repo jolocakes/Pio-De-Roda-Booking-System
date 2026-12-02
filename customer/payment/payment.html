@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,500&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../nav.css?v=5" />
-  <link rel="stylesheet" href="payment.css?v=1.1" />
+  <link rel="stylesheet" href="payment.css?v=1.2" />
 </head>
 <body>
   <header class="site-header" id="site-header">
@@ -41,9 +41,9 @@
 
   <main class="pay-wrap">
     <section class="pay-card" id="payCard">
-      <p class="kicker">SECURE TEST PAYMENT</p>
+      <p class="kicker">SECURE PAYMENT</p>
       <h1>Complete your payment</h1>
-      <p class="muted">Payments are processed via Xendit (test mode). The checkout shows every channel enabled on your Xendit account — e-wallets such as GCash and Maya, QR Ph, over-the-counter outlets, and online banking.</p>
+      <p class="muted">Pay your booking through the restaurant's GCash account, then submit your GCash reference number and a screenshot of your receipt. Staff verify every payment before it is recorded.</p>
 
       <div id="stateLoading" class="notice">Loading your booking…</div>
       <div id="stateError" class="notice error" hidden></div>
@@ -59,8 +59,15 @@
         </div>
 
         <div id="payAction" hidden>
-          <h2>Choose payment amount</h2>
-          <form id="payForm">
+          <div id="demoBanner" class="notice error" hidden>DEMO MODE — do not send real money.</div>
+          <h2>Pay with GCash</h2>
+          <div class="gcash-qr" id="gcashQrBlock">
+            <img id="gcashQr" alt="GCash QR code" />
+            <p id="gcashAccount"><strong id="gcashName"></strong><br><span id="gcashNumber"></span></p>
+          </div>
+          <div id="qrMissing" class="notice" hidden>GCash QR is not configured yet. Please contact the restaurant.</div>
+
+          <form id="payForm" enctype="multipart/form-data">
             <label class="choice">
               <input type="radio" name="paymentType" value="full" checked />
               <span><strong>Pay full balance</strong> <span id="fullAmt" class="amt"></span></span>
@@ -69,10 +76,23 @@
               <input type="radio" name="paymentType" value="deposit" />
               <span><strong>Pay deposit (<span id="depPct">50</span>%)</strong> <span id="depAmt" class="amt"></span></span>
             </label>
-            <p class="muted small">You’ll be redirected to Xendit’s test checkout to pay via GCash or bank transfer. Do not use real payment details in test mode.</p>
-            <button type="submit" class="btn-primary" id="payBtn">Proceed to Xendit Checkout</button>
+
+            <p class="muted small">Scan the QR with your GCash app, then enter the reference number and upload your receipt.</p>
+            <p class="pay-amount">Amount to pay: <strong id="payAmount">₱0.00</strong></p>
+
+            <label>GCash reference number
+              <input type="text" name="reference" id="reference" maxlength="32" required autocomplete="off" />
+            </label>
+            <label>Proof of payment
+              <input type="file" name="proof" id="proof" accept="image/jpeg,image/png,image/webp" required />
+            </label>
+
+            <button type="submit" class="btn-primary" id="payBtn">Submit payment proof</button>
           </form>
         </div>
+
+        <div id="payWaiting" class="notice" hidden>Your payment proof is waiting for staff verification.</div>
+        <div id="payRejected" class="notice error" hidden></div>
 
         <div id="payDone" class="notice success" hidden></div>
         <p class="back"><a id="backLink" href="../booking-status.html">Back to Booking Status</a></p>
