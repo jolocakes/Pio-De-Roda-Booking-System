@@ -510,7 +510,8 @@ ul.plain.dot li:before {
   justify-content: space-between;
   align-items: center;
   font-family: var(--font-accent);
-  font-size: 0.85rem;
+  font-size: 0.9rem;
+  font-weight: 500;
   margin-bottom: 8px;
   color: var(--maroon);
 }
@@ -521,7 +522,13 @@ ul.plain.dot li:before {
   border-radius: 6px;
   cursor: pointer;
   padding: 3px 9px;
-  color: var(--crimson);
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--maroon);
+}
+
+.cal-head button:hover {
+  background: var(--cream-dim);
 }
 
 .cal-grid {
@@ -529,19 +536,27 @@ ul.plain.dot li:before {
   grid-template-columns: repeat(7, 1fr);
   gap: 3px;
   text-align: center;
-  font-size: 0.8rem;
+  font-size: 0.88rem;
 }
 
 .cal-grid .dow {
   color: var(--text-muted);
   font-family: var(--font-accent);
-  font-size: 0.68rem;
-  padding: 3px 0;
+  font-size: 0.72rem;
+  font-weight: 500;
+  padding: 4px 0;
 }
 
 .cal-grid .day {
-  padding: 7px 0;
+  padding: 8px 0;
   border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.86rem;
+  font-weight: 500;
+}
+
+.cal-grid .day.avail {
+  color: var(--text-dark);
   cursor: pointer;
 }
 
@@ -549,21 +564,28 @@ ul.plain.dot li:before {
   background: var(--cream-dim);
 }
 
-.cal-grid .day.avail {
-  color: #f6ecdd;
-  cursor: pointer;
+.cal-grid .day.sel {
+  background: var(--maroon);
+  color: var(--text-light);
+  font-weight: 600;
 }
 
-/* Unavailable dates — fully booked (2+ bookings) or staff-blocked */
+.cal-grid .day.sel:hover {
+  background: var(--maroon-light);
+}
+
+/* Unavailable dates - fully booked (2+ bookings) or staff-blocked */
 .cal-grid .day.unavail {
-  color: #ce9729;
+  color: #9a6b12;
   background: #fff3e0;
   cursor: not-allowed;
+  font-weight: 500;
 }
 
-/* PAST dates — disabled in JavaScript too (no data-date, no .avail class),
+/* PAST dates - disabled in JavaScript too (no data-date, no .avail class),
    so they can never be picked. Light gray to clearly show "already passed". */
-.cal-grid .day.past {
+.cal-grid .day.past,
+.cal-grid .day.outside-window {
   color: #6b6b6b;
   background: #e9e9e9;
   opacity: 0.55;
@@ -571,10 +593,10 @@ ul.plain.dot li:before {
   pointer-events: none;
 }
 
-/* TODAY — subtle outline so the current day stands out without blocking it */
+/* TODAY - subtle outline so the current day stands out without blocking it */
 .cal-grid .day.today:not(.sel) {
   box-shadow: inset 0 0 0 1.5px var(--gold);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .cal-grid .day.blank {

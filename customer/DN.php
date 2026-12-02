@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 /**
  * T-26: Resolve SERVICE_ID from the database catalog.
  *
@@ -36,12 +36,12 @@ try {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Pio De Roda — Dine-In Menu</title>
+<title>Pio De Roda � Dine-In Menu</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,500&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="nav.css?v=5">
-<link rel="stylesheet" href="services.css?v=3.4">
+<link rel="stylesheet" href="services.css?v=3.6">
 </head>
 <body data-service-id="<?php echo htmlspecialchars($SERVICE_ID_DB, ENT_QUOTES, 'UTF-8'); ?>">
 
@@ -66,7 +66,7 @@ try {
       </ul>
     </nav>
   </header>
-<a class="back" href="nav.html" aria-label="Back to home">← Back to Home</a>
+<a class="back" href="nav.html" aria-label="Back to home">? Back to Home</a>
     </div>
 
     <div class="layout">

@@ -54,7 +54,7 @@ Options -Indexes
 # (production). If you run the site from a subfolder such as
 # http://localhost/pdrsystem/, change it back to
 # ErrorDocument 404 /pdrsystem/customer/404.html
-ErrorDocument 404 /customer/404.html
+ErrorDocument 404 /pdrsystem/customer/404.html
 
 # Never serve database dumps, secrets, logs or editor/backup artifacts.
 # A .sql dump contains customer PII and admin password hashes; a leaked
