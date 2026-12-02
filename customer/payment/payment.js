@@ -22,12 +22,12 @@
 
   // Display-only mirror of pdrGcashAmounts() in lib/GcashPayment.php. The
   // server recomputes the payable amount, so this never decides what is charged.
-  function computeAmounts(total, paid, percent) {
-    let pct = Number(percent);
-    if (!Number.isFinite(pct) || pct < 1 || pct > 99) pct = 50;
+  function computeAmounts(total, paid, depositAmount) {
+    let dep = Number(depositAmount);
+    if (!Number.isFinite(dep) || dep <= 0) dep = 2000;
     const bal = Math.round((Number(total || 0) - Number(paid || 0)) * 100) / 100;
     if (bal <= 0) return { balance: 0, deposit: 0, full: 0 };
-    const deposit = Math.min(bal, Math.max(1, Math.round(Number(total || 0) * pct / 100 * 100) / 100));
+    const deposit = Math.min(bal, Math.round(dep * 100) / 100);
     return { balance: bal, deposit: Math.round(deposit * 100) / 100, full: bal };
   }
 
@@ -50,6 +50,8 @@
         return "That GCash reference number has already been submitted. Check the number and try a different one.";
       case "DEPOSIT_NOT_ALLOWED":
         return "The deposit option is no longer available because a payment has already been recorded. Please pay the full balance.";
+      case "DEPOSIT_REQUIRED":
+        return "A non-refundable deposit is required as your first payment. Please pay the deposit first.";
       case "INVALID_FILE":
         return "Please upload a JPEG, PNG, or WebP image of your receipt.";
       case "FILE_TOO_LARGE":
@@ -115,8 +117,8 @@
     }
 
     const gcash = data.gcash || {};
-    const depPct = Number(data.depositPercent || 50);
-    const money = computeAmounts(r.estimatedTotal, r.amountPaid, depPct);
+    const depositAmount = Number(data.depositAmount || 2000);
+    const money = computeAmounts(r.estimatedTotal, r.amountPaid, depositAmount);
 
     const qrAvailable = !!gcash.qrImageAvailable && !!gcash.qrImage;
     if (qrAvailable) {
@@ -138,10 +140,22 @@
       $("demoBanner").hidden = false;
     }
 
-    $("depPct").textContent = depPct;
     $("fullAmt").textContent = "(" + peso(money.full) + ")";
     $("depAmt").textContent = "(" + peso(money.deposit) + ")";
-    if ((r.amountPaid || 0) > 0) { $("depositChoice").hidden = true; }
+
+    const hasPriorPayment = (r.amountPaid || 0) > 0;
+    if (!hasPriorPayment) {
+      // Required first payment: fixed non-refundable deposit.
+      $("fullChoice").hidden = true;
+      $("depositChoice").hidden = false;
+      const depRadio = document.querySelector('input[name="paymentType"][value="deposit"]');
+      if (depRadio) depRadio.checked = true;
+    } else {
+      $("depositChoice").hidden = true;
+      $("fullChoice").hidden = false;
+      const fullRadio = document.querySelector('input[name="paymentType"][value="full"]');
+      if (fullRadio) fullRadio.checked = true;
+    }
 
     const updateAmount = () => {
       const checked = document.querySelector('input[name="paymentType"]:checked');
@@ -152,6 +166,16 @@
       if (ev.target && ev.target.name === "paymentType") updateAmount();
     });
     updateAmount();
+
+    const proofInput = $("proof");
+    const proofName = $("proofName");
+    if (proofInput && proofName) {
+      proofInput.addEventListener("change", () => {
+        const f = proofInput.files && proofInput.files[0];
+        proofName.textContent = f ? f.name : "No file chosen";
+        proofName.classList.toggle("has-file", !!f);
+      });
+    }
 
     if (data.pendingReview) {
       $("payAction").hidden = true;

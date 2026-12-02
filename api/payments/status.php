@@ -27,8 +27,8 @@ if ($lock !== null) {
 
 // GCash display details are config-only, so they are available even when the
 // ledger columns are still missing (the fallback branch below reuses them).
-$gcashConfig    = pdrGcashConfig();
-$depositPercent = (int) ($gcashConfig['deposit_percent'] ?? 50);
+$gcashConfig   = pdrGcashConfig();
+$depositAmount = round((float) ($gcashConfig['deposit_amount'] ?? 2000.00), 2);
 $gcash = [
     'accountName'      => (string) ($gcashConfig['account_name'] ?? ''),
     'accountNumber'    => (string) ($gcashConfig['account_number'] ?? ''),
@@ -96,7 +96,7 @@ try {
 
     echo json_encode([
         'ok' => true,
-        'depositPercent' => $depositPercent,
+        'depositAmount' => $depositAmount,
         'gcash' => $gcash,
         'pendingReview' => $pendingReview,
         'latestPayment' => $latestPayment,
@@ -122,7 +122,7 @@ try {
             http_response_code(404); echo json_encode(['ok'=>false,'reason'=>'NOT_FOUND']); exit();
         }
         pdrLookupRecord($pdo, $reservationId, true);
-        echo json_encode(['ok'=>true,'depositPercent'=>$depositPercent,'gcash'=>$gcash,
+        echo json_encode(['ok'=>true,'depositAmount'=>$depositAmount,'gcash'=>$gcash,
             'pendingReview'=>false,'latestPayment'=>null,
             'reservation'=>[
             'reservationId'=>$res['reservation_id'],'status'=>$res['status'],

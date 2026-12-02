@@ -7,9 +7,9 @@ use PHPUnit\Framework\TestCase;
 final class GcashPaymentTest extends TestCase
 {
     #[DataProvider('amounts')]
-    public function testAmounts(float $total, float $paid, int $pct, float $balance, float $deposit, float $full): void
+    public function testAmounts(float $total, float $paid, float $depositAmount, float $balance, float $deposit, float $full): void
     {
-        $a = pdrGcashAmounts($total, $paid, $pct);
+        $a = pdrGcashAmounts($total, $paid, $depositAmount);
         self::assertSame($balance, $a['balance']);
         self::assertSame($deposit, $a['deposit']);
         self::assertSame($full, $a['full']);
@@ -18,13 +18,13 @@ final class GcashPaymentTest extends TestCase
     public static function amounts(): array
     {
         return [
-            'unpaid' => [1000.0, 0.0, 50, 1000.0, 500.0, 1000.0],
-            'deposit already paid' => [1000.0, 500.0, 50, 500.0, 500.0, 500.0],
-            'balance below deposit' => [1000.0, 900.0, 50, 100.0, 100.0, 100.0],
-            'fully paid' => [1000.0, 1000.0, 50, 0.0, 0.0, 0.0],
-            'no estimate' => [0.0, 0.0, 50, 0.0, 0.0, 0.0],
-            'tiny balance' => [0.50, 0.0, 50, 0.50, 0.50, 0.50],
-            'percent below range defaults to 50' => [1000.0, 0.0, 0, 1000.0, 500.0, 1000.0],
+            'unpaid fixed deposit' => [5000.0, 0.0, 2000.0, 5000.0, 2000.0, 5000.0],
+            'deposit already paid' => [5000.0, 2000.0, 2000.0, 3000.0, 2000.0, 3000.0],
+            'balance below deposit cap' => [1500.0, 0.0, 2000.0, 1500.0, 1500.0, 1500.0],
+            'remaining balance below deposit' => [5000.0, 3500.0, 2000.0, 1500.0, 1500.0, 1500.0],
+            'fully paid' => [5000.0, 5000.0, 2000.0, 0.0, 0.0, 0.0],
+            'no estimate' => [0.0, 0.0, 2000.0, 0.0, 0.0, 0.0],
+            'invalid deposit defaults to 2000' => [5000.0, 0.0, 0.0, 5000.0, 2000.0, 5000.0],
         ];
     }
 

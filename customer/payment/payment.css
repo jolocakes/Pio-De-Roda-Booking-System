@@ -265,6 +265,87 @@ input[type="file"]:focus {
   font-weight: 400;
 }
 
+.file-field {
+  margin: 12px 0 6px;
+}
+
+.file-label {
+  display: block;
+  margin-bottom: 6px;
+  font-family: var(--font-body);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.file-picker {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.file-picker:hover {
+  border-color: rgba(91, 8, 8, 0.35);
+}
+
+.file-picker:focus-within {
+  outline: 3px solid var(--gold, #b8862e);
+  outline-offset: 2px;
+}
+
+.file-picker input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+  opacity: 0;
+}
+
+.file-picker-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.7rem 1rem;
+  background: var(--cream-soft, #fbf6ee);
+  color: var(--maroon, #5b0808);
+  font-family: var(--font-body);
+  font-size: 0.92rem;
+  font-weight: 600;
+  border-right: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.file-picker-name {
+  flex: 1;
+  padding: 0.7rem 0.9rem;
+  font-family: var(--font-body);
+  font-size: 0.92rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-picker-name.has-file {
+  color: var(--text);
+}
+
+.file-field small {
+  display: block;
+  margin-top: 6px;
+}
+
 @media (max-width: 680px) {
   .pay-card {
     padding: 20px 16px;

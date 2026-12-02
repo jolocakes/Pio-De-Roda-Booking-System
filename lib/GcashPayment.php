@@ -25,7 +25,7 @@ if (!function_exists('pdrGcashConfig')) {
             'account_number'  => '',
             'qr_image'        => 'GcashQR.jpg',
             'demo_mode'       => true,
-            'deposit_percent' => 50,
+            'deposit_amount'  => 2000.00,
             'max_proof_bytes' => 5 * 1024 * 1024,
         ];
 
@@ -41,21 +41,21 @@ if (!function_exists('pdrGcashConfig')) {
 if (!function_exists('pdrGcashAmounts')) {
     /**
      * Split the outstanding balance into the deposit and full-payment options.
-     * The deposit is a percentage of the estimate, but never more than the
-     * balance and never less than ₱1.00 (unless the balance itself is smaller).
+     * The deposit is a fixed amount (required first payment, non-refundable by
+     * policy), capped to the remaining balance so a small total never overpays.
      */
-    function pdrGcashAmounts(float $total, float $paid, int $percent): array
+    function pdrGcashAmounts(float $total, float $paid, float $depositAmount): array
     {
-        if ($percent < 1 || $percent > 99) {
-            $percent = 50;
-        }
-
         $balance = round($total - $paid, 2);
         if ($balance <= 0) {
             return ['balance' => 0.0, 'deposit' => 0.0, 'full' => 0.0];
         }
 
-        $deposit = min($balance, max(1.0, round($total * $percent / 100, 2)));
+        if ($depositAmount <= 0) {
+            $depositAmount = 2000.00;
+        }
+
+        $deposit = min($balance, round($depositAmount, 2));
 
         return [
             'balance' => $balance,
