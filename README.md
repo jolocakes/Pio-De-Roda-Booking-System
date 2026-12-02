@@ -97,8 +97,6 @@ All environment-specific settings live in `.env`, which is **git-ignored**.
   `PDR_DB_PASS`
 - **Mail** — `PDR_MAIL_*`. Leave the SMTP password blank to use the local
   outbox instead of sending real mail.
-- **App URL** — `PDR_APP_BASE_URL` is used for Xendit payment redirects. No
-  trailing slash. Use `https://your-domain.example` in production.
 - **Lookup secret** — `PDR_LOOKUP_SECRET` salts hashed client IPs in
   `lookup_attempts` and `audit_logs`. Use a long random value in production.
 - **Turnstile** — `PDR_TURNSTILE_SITE_KEY` / `PDR_TURNSTILE_SECRET`. Leave both
@@ -106,8 +104,16 @@ All environment-specific settings live in `.env`, which is **git-ignored**.
 - **Contact/test recipients** — `PDR_CONTACT_RECIPIENT`,
   `PDR_MAIL_TEST_RECIPIENT`
 
-Online payments also need `config/xendit.php` (copy `config/xendit.example.php`).
-That file and `.env` hold live credentials and must never be committed.
+### GCash payments
+
+Online payment uses the restaurant's own GCash QR (no payment gateway). Configure
+`config/gcash.php` with the account name/number, `qr_image`, and `demo_mode`.
+Place the QR image at the configured project-root path (the default
+`GcashQR.jpg` is git-ignored). Customers upload a reference number and receipt
+screenshot; staff verify or reject it in Admin → Payment Tracking before it
+counts as paid.
+
+`.env` holds live credentials and must never be committed.
 
 ### Mail modes
 
@@ -223,7 +229,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push and pull request:
 
 ## Security and operations notes
 
-- `.env` and `config/xendit.php` are git-ignored; never commit credentials.
+- `.env` is git-ignored; never commit credentials.
 - `config/` denies direct HTTP access via `config/.htaccess`.
 - `vendor/` and `tests/` are denied by the root `.htaccess`.
 - Database dumps, logs, backups, and editor files are denied by extension.

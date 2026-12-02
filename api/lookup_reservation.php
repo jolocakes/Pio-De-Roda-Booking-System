@@ -108,7 +108,7 @@ try {
     ];
 
     // GCash review state (same rules as api/payments/status.php). Scoped to
-    // provider='gcash' so historical Xendit rows are ignored. Wrapped so an
+    // provider='gcash' so historical gateway rows are ignored. Wrapped so an
     // install without the payments table still returns the booking.
     $pendingReview = false;
     $latestPayment = null;

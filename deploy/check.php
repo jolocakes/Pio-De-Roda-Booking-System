@@ -173,11 +173,6 @@ if (is_dir($outbox)) {
 }
 
 // ------------------------------------------------------------- integrations ---
-if (is_file($root . '/config/xendit.php')) {
-    pass('config/xendit.php present (online payments enabled)');
-} else {
-    warn('config/xendit.php missing - online payments are disabled');
-}
 
 if ((string) pdrEnv('PDR_TURNSTILE_SITE_KEY', '') !== '' && (string) pdrEnv('PDR_TURNSTILE_SECRET', '') !== '') {
     pass('Cloudflare Turnstile configured');

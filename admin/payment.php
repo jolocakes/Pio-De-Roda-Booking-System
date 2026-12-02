@@ -610,7 +610,7 @@ pdrRequirePageCapability('manage_payments');
             payments.forEach(function (p) {
                 const source = p.provider === "manual" ? "Manual"
                     : (p.provider === "gcash" ? "GCash"
-                    : (p.provider === "xendit" ? "Xendit (legacy)" : (p.provider || "—")));
+                    : (p.provider || "—"));
                 const type = p.paymentType === "deposit" ? "Deposit" : (p.paymentType === "full" ? "Full" : (p.paymentType === "partial" ? "Partial" : (p.paymentType || "—")));
                 const amount = p.paidAmount !== null && p.paidAmount !== undefined && Number(p.paidAmount) > 0 ? p.paidAmount : p.amount;
                 const badge = p.status === "Verified" ? "status-paid" : (p.status === "For Review" ? "status-partial" : "status-unpaid");

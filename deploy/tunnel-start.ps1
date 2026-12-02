@@ -8,31 +8,18 @@
     Apache vhost (http://pdrsystem.local or http://127.0.0.1:80).
 
     The URL is written to deploy\tunnel-url.txt and printed with the admin path.
-    With -UpdateXendit, config/xendit.php app_base_url is rewritten to the new
-    URL automatically. Xendit webhooks do NOT use this URL: their validator
-    rejects *.trycloudflare.com, so deploy\webhook-tunnel.ps1 registers a
-    *.lhr.life callback instead.
-
     The tunnel lives only while this window is open. Press Ctrl+C to stop it.
-
-.PARAMETER UpdateXendit
-    Rewrite 'app_base_url' in config/xendit.php to the new public URL.
 
 .PARAMETER OpenBrowser
     Also open the public URL in the default browser once this PC can resolve
     the hostname. Off by default: some routers/ISPs fail to resolve new
     *.trycloudflare.com names, and opening a broken page only confuses things.
 
-.EXAMPLE
-    powershell -ExecutionPolicy Bypass -File deploy\tunnel-start.ps1 -UpdateXendit
-
-.EXAMPLE
-    powershell -ExecutionPolicy Bypass -File deploy\tunnel-start.ps1 -UpdateXendit -OpenBrowser
+powershell -ExecutionPolicy Bypass -File deploy\tunnel-start.ps1 -OpenBrowser
 #>
 [CmdletBinding()]
 param(
     [string]$HostName = "pdrsystem.local",
-    [switch]$UpdateXendit,
     [switch]$OpenBrowser
 )
 
@@ -70,30 +57,6 @@ function Resolve-Cloudflared {
         if (Test-Path $candidate) { return $candidate }
     }
     return $null
-}
-
-function Update-XenditConfig([string]$Url) {
-    $config = Join-Path $Root "config\xendit.php"
-    if (-not (Test-Path $config)) {
-        Write-Host "  [!] config/xendit.php not found - payments keep the old app_base_url." -ForegroundColor Yellow
-        return
-    }
-
-    $content  = Get-Content $config -Raw
-    $pattern  = "('app_base_url'\s*=>\s*)'[^']*'"
-    $replace  = "`$1'$Url'"
-    $updated  = [regex]::Replace($content, $pattern, $replace)
-
-    if ($updated -eq $content) {
-        Write-Host "  [!] app_base_url not found in config/xendit.php - update it manually." -ForegroundColor Yellow
-        return
-    }
-
-    $backup = Join-Path $env:TEMP ("pdr-xendit-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".php")
-    Copy-Item $config $backup -Force
-    [IO.File]::WriteAllText($config, $updated, (New-Object System.Text.UTF8Encoding($false)))
-    Write-Host "  [OK] config/xendit.php app_base_url updated to $Url" -ForegroundColor Green
-    Write-Host "       (backup: $backup)" -ForegroundColor DarkGray
 }
 
 $cloudflared = Resolve-Cloudflared
@@ -161,10 +124,8 @@ $ErrorActionPreference = "Continue"
         Write-Host ("=" * 72) -ForegroundColor Green
         Write-Host "  Saved to deploy\tunnel-url.txt" -ForegroundColor DarkGray
 
-        if ($UpdateXendit) { Update-XenditConfig $script:publicUrl }
 
         Write-Host "  Payments: run deploy\webhook-tunnel.ps1 in another window." -ForegroundColor Yellow
-        Write-Host "  Xendit refuses trycloudflare.com webhook URLs; that script registers" -ForegroundColor DarkGray
         Write-Host "  a *.lhr.life callback for this session automatically." -ForegroundColor DarkGray
 
         # The edge creates the hostname a moment after the URL is printed. Some

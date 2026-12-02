@@ -2,7 +2,6 @@
 .env
 .env.*
 !.env.example
-config/xendit.php
 
 # Personal/test GCash QR. The real payment QR is environment-specific and must
 # never be committed. Drop the client's QR in on the server (or commit it only
@@ -32,3 +31,6 @@ deploy/tunnel-url.txt
 .DS_Store
 Thumbs.db
 *.log
+
+# Legacy local payment config (do not commit)
+config/xendit.php

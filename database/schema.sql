@@ -92,7 +92,7 @@ CREATE TABLE IF NOT EXISTS `lookup_attempts` (
 CREATE TABLE IF NOT EXISTS `payments` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `reservation_id` varchar(30) NOT NULL,
-  `provider` varchar(30) DEFAULT 'xendit',
+  `provider` varchar(30) DEFAULT 'manual',
   `provider_reference` varchar(100) DEFAULT NULL,
   `external_id` varchar(100) DEFAULT NULL,
   `amount` decimal(10,2) NOT NULL,

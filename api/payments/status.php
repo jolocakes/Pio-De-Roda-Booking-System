@@ -66,7 +66,7 @@ try {
     $payments = $p->fetchAll(PDO::FETCH_ASSOC);
 
     // GCash review state: the newest submission plus whether one is still open.
-    // Both queries are scoped to provider='gcash' so historical Xendit rows
+    // Both queries are scoped to provider='gcash' so historical gateway rows
     // never drive the customer-facing state.
     $latestStmt = $pdo->prepare(
         "SELECT status, provider_reference, created_at, raw_response

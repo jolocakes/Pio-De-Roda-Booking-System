@@ -1,4 +1,4 @@
-# The config directory holds secrets (.env loading, Xendit credentials, mail
+# The config directory holds secrets (.env loading, mail
 # settings) and server-side includes. Nothing here is meant to be fetched
 # directly over HTTP; PHP code includes these files from the filesystem.
 <IfModule mod_authz_core.c>

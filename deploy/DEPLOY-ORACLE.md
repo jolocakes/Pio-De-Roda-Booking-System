@@ -8,7 +8,6 @@ public, HTTPS server at **$0/month**.
   it is not charged on Always Free), SSH access, and optionally a free
   subdomain from DuckDNS.
 - **Result:** `https://your-name.duckdns.org` serving the site, the admin
-  console, and the Xendit webhook endpoint.
 
 Everything below was written against this repo (PHP 8.3 / MariaDB 10.11 on
 Ubuntu 24.04). Replace `shop.duckdns.org` with your own domain everywhere.
@@ -276,26 +275,6 @@ PDR_TURNSTILE_SITE_KEY=0x4AAAAAAA...
 PDR_TURNSTILE_SECRET=0x4AAAAAAA...
 ```
 
-### 6c. Online payments (Xendit)
-
-```bash
-cd /var/www/pdrsystem
-sudo cp config/xendit.example.php config/xendit.php
-sudo nano config/xendit.php
-```
-
-```php
-'secret_key'     => 'xnd_development_...',   // test key first
-'callback_token' => '...',                    // Settings > Webhooks
-'app_base_url'   => 'https://shop.duckdns.org', // NO trailing slash
-```
-
-In the Xendit dashboard → **Settings → Webhooks**, set the Invoice callback to:
-
-```
-https://shop.duckdns.org/api/payments/webhook.php
-```
-
 ### 6d. Create your admin account
 
 ```bash
@@ -338,7 +317,6 @@ Manual test pass (in a browser, on your phone ideally):
 - [ ] Contact form delivers to `PDR_CONTACT_RECIPIENT`
 - [ ] Admin login, logout, and edit a booking without a CSRF error
 - [ ] Cancel a reservation from the customer link
-- [ ] Xendit test invoice → payment row updates → redirect lands on
       `customer/payment/result.html`
 
 ---
@@ -388,7 +366,6 @@ sudo -u www-data php deploy/check.php
 ```
 
 Uploaded via tar instead of git? Re-upload and extract over the existing
-folder, never overwrite `.env` or `config/xendit.php`:
 
 ```powershell
 tar -czf pdrsystem-update.tar.gz admin api config customer database deploy lib index.php .htaccess favicon.png robots.txt
@@ -403,20 +380,6 @@ sudo rm ~/pdrsystem-update.tar.gz
 
 ---
 
-## Phase 10 — Going live with Xendit
-
-1. Complete Xendit account activation (business documents).
-2. Dashboard → **Settings → Developers → API Keys** → copy the **live** key.
-3. Update `config/xendit.php`: `secret_key` → live key, keep the same
-   `callback_token` (or rotate it in both places at once).
-4. Remove `'payment_methods' => ['EWALLET','BANK_TRANSFER']` restrictions if
-   you want all methods your account enables.
-5. Run one real small-value transaction end to end and refund it.
-6. Watch `https://shop.duckdns.org/api/payments/webhook.php` in the Xendit
-   webhook log for `200` responses.
-
----
-
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |
@@ -428,7 +391,6 @@ sudo rm ~/pdrsystem-update.tar.gz
 | Login works, then bounces to login | `session.cookie_secure=1` while browsing over http | Use https, or remove that line temporarily |
 | Images/CSS 404 only on the server | Windows ignores filename case, Linux does not | Rename files to match the exact case used in HTML (`CB.php` vs `cb.php`) |
 | Emails never arrive | outbox mode or bad app password | `php api/mail_test.php`, check Gmail App Password, confirm port 587 |
-| Xendit webhook `401` | `callback_token` mismatch | Copy the token from the dashboard again |
 | `certbot` fails | DNS not pointing at the server, or port 80 closed | `nslookup your.domain`, recheck Phase 2 |
 | `$'\r': command not found` | CRLF shell script | `sudo sed -i 's/\r$//' deploy/*.sh` |
 | Site unreachable after a reboot | ephemeral public IP changed | Reserve the public IP (Phase 1) and update DNS |
@@ -454,9 +416,6 @@ copy it back if you lost credentials.
 - [ ] `.env` permissions are `640` and owned by `www-data`
 - [ ] `PDR_LOOKUP_SECRET` is a random 64-char hex value (script generates it)
 - [ ] Admin password is unique, 12+ characters, not reused anywhere
-- [ ] `config/xendit.php` contains live keys only on the server, never in git
 - [ ] `display_errors=Off` (`php -i | grep display_errors`)
 - [ ] Nightly backup ran at least once and the file is not empty
 - [ ] Certbot renewal dry-run passes
-- [ ] The GitHub repo has no `.env`, `*.sql` dump, or `config/xendit.php`
-      (`git log --all --full-history -- .env config/xendit.php`)

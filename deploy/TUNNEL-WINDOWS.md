@@ -2,7 +2,6 @@
 
 Exposes your existing local install at a free HTTPS URL, with **no account, no
 card, and no Oracle signup**. Everything that works locally keeps working:
-Gmail SMTP, Xendit webhooks, sessions, the admin console.
 
 ```
 Visitors ──HTTPS──> Cloudflare edge ──tunnel──> cloudflared.exe (your PC)
@@ -81,7 +80,6 @@ still reaches the vhost. It only makes local browsing prettier.
 
 ```powershell
 cd C:\xampp\htdocs\pdrsystem
-powershell -ExecutionPolicy Bypass -File deploy\tunnel-start.ps1 -UpdateXendit
 ```
 
 Wait for the green banner:
@@ -91,7 +89,6 @@ Wait for the green banner:
  ADMIN      : https://quiet-river-1234.trycloudflare.com/admin/
 ```
 
-3. **Window 2 — the Xendit webhook** (only if you are demoing payments):
 
 ```powershell
 cd C:\xampp\htdocs\pdrsystem
@@ -102,8 +99,6 @@ powershell -ExecutionPolicy Bypass -File deploy\webhook-tunnel.ps1
 ========================================================================
   WEBHOOK URL : https://586decdc957d9e.app.lhr.life/api/payments/webhook.php
 ========================================================================
-  [OK] Registered with Xendit (TEST)
-  [OK] Callback token matches config/xendit.php
 ```
 
 4. Leave **both** windows open. **Ctrl+C** in either one stops that tunnel.
@@ -112,7 +107,6 @@ The site URL is also saved to `deploy\tunnel-url.txt` (git-ignored).
 
 ### Why two tunnels
 
-Xendit refuses `*.trycloudflare.com` (and `*.ngrok-free.app`, `*.loca.lt`)
 webhook URLs — the dashboard says *"This webhook URL can not be saved because
 the URL may contain private or local IPs"*, and the API returns
 `URL_NOT_VALID_ERROR`. It accepts `*.lhr.life`, which
@@ -126,46 +120,6 @@ callback travels over localhost.run. Both point at the same Apache site.
 
 Settings → System → Power → **Screen and sleep** → set *Sleep* to **Never**
 while plugged in. Closing a laptop lid also suspends it.
-
----
-
-## Xendit (payments)
-
-`config/xendit.php` needs the **test secret key** (`xnd_development_...`, 78
-characters) — not the public key (`xnd_public_development_...`), which is only
-for browser components. With the public key in `secret_key`, every call fails
-with `401 INVALID_API_KEY` and no invoice can be created.
-
-```powershell
-copy config\xendit.example.php config\xendit.php
-notepad config\xendit.php
-```
-
-Quick auth check (expects `HTTP 200`):
-
-```powershell
-C:\xampp\php\php.exe -r "$c = require 'config/xendit.php'; $ch = curl_init('https://api.xendit.co/v2/invoices?limit=1'); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => 1, CURLOPT_USERPWD => $c['secret_key'] . ':']); curl_exec($ch); echo PHP_EOL . 'HTTP ' . curl_getinfo($ch, CURLINFO_HTTP_CODE) . PHP_EOL;"
-```
-
-> Run that from **cmd.exe**, not PowerShell: PowerShell interpolates `$c`
-> inside double quotes and PHP receives a broken script.
-
-`deploy/webhook-tunnel.ps1` registers
-`https://<id>.app.lhr.life/api/payments/webhook.php` with Xendit automatically
-through `POST /callback_urls/invoice`, and warns if the account's callback token
-does not match `config/xendit.php`.
-
-Verify the endpoint by hand (a browser GET returns `403` on purpose — the
-endpoint requires Xendit's `x-callback-token` header):
-
-```powershell
-$tok = (Select-String -Path config\xendit.php -Pattern "'callback_token'\s*=>\s*'([^']+)'").Matches.Groups[1].Value
-curl.exe -s -w " [HTTP %{http_code}]`n" -X POST -H "Content-Type: application/json" -H "x-callback-token: $tok" -d "{\"id\":\"test-nonexistent\"}" https://YOUR-ID.app.lhr.life/api/payments/webhook.php
-```
-
-Expect `ok [HTTP 200]`; remove the header and it must be `403`.
-
-> Never commit `config/xendit.php` — it is already git-ignored.
 
 ---
 
@@ -305,11 +259,6 @@ cloudflared service install
 | Login works but bounces | Stale cookie from `localhost` | Clear cookies for the tunnel host and retry |
 | Slow first load | Quick-tunnel cold start | Reload once |
 | Browser shows `DNS_PROBE_FINISHED_NXDOMAIN` | Router/ISP DNS cannot resolve new `*.trycloudflare.com` names | Set the PC DNS to `1.1.1.1`, flush, reload (see section above) |
-| Xendit webhook `401` | `callback_token` mismatch | Re-copy it into `config/xendit.php` |
-| Xendit webhook not arriving | webhook tunnel closed, or localhost.run rotated the hostname | Restart `deploy\webhook-tunnel.ps1` — it re-registers the new URL |
-| Xendit rejects the webhook URL ("private or local IPs") | `*.trycloudflare.com` / `*.ngrok-free.app` / `*.loca.lt` are blocked by Xendit | Use `deploy\webhook-tunnel.ps1` (`*.lhr.life`) |
-| Xendit returns `401 INVALID_API_KEY` | `secret_key` holds the public key | Use the test **secret** key (`xnd_development_...`) |
-| "Payment could not be started" + `UNAVAILABLE_PAYMENT_METHOD_ERROR` in the error log | `payment_methods` lists a channel your account does not have (e.g. `BANK_TRANSFER`) | Set `'payment_methods' => []` in `config/xendit.php` |
 
 Local (non-tunnel) checks:
 

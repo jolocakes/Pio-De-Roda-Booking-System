@@ -1,4 +1,4 @@
--- 002: Xendit payment references and paid-state columns.
+-- 002: payment gateway references and paid-state columns (historical).
 --
 -- One statement per object on purpose: if a database was partially migrated,
 -- the runner (database/migrate.php) skips the duplicate-column/key error for
@@ -8,7 +8,7 @@
 -- MariaDB and MySQL 8; idempotency comes from the schema_migrations ledger plus
 -- the runner's duplicate-object handling.
 
-ALTER TABLE `payments` ADD COLUMN `provider` VARCHAR(30) NULL DEFAULT 'xendit' AFTER `reservation_id`;
+ALTER TABLE `payments` ADD COLUMN `provider` VARCHAR(30) NULL DEFAULT 'manual' AFTER `reservation_id`;
 ALTER TABLE `payments` ADD COLUMN `provider_reference` VARCHAR(100) NULL AFTER `provider`;
 ALTER TABLE `payments` ADD COLUMN `external_id` VARCHAR(100) NULL AFTER `provider_reference`;
 ALTER TABLE `payments` ADD COLUMN `payment_type` VARCHAR(20) NULL AFTER `amount`;
