@@ -4,22 +4,6 @@ require_once __DIR__ . '/../config/db.php';
 
 // Payments are staff/admin data; a read-only Viewer must not open this page.
 pdrRequirePageCapability('manage_payments');
-
-// T-15 operational aid: webhook amount mismatches are flagged in the database.
-// Surface them here so they cannot be missed.
-$reviewPayments = [];
-try {
-    $reviewStmt = $pdo->query(
-        "SELECT reservation_id, amount, paid_amount, paid_at
-           FROM payments
-          WHERE status = 'For Review'
-          ORDER BY id DESC
-          LIMIT 20"
-    );
-    $reviewPayments = $reviewStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
-} catch (Throwable $reviewError) {
-    $reviewPayments = [];
-}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -63,24 +47,10 @@ try {
                 <button class="btn-add-new" id="openAddBtn" type="button"><i class="fa-solid fa-plus"></i> Record Payment</button>
             </div>
 
-            <?php if (!empty($reviewPayments)): ?>
-            <div style="margin:0 0 18px;padding:14px 18px;border:1px solid #d93025;border-left:6px solid #d93025;border-radius:8px;background:#fdecea;color:#611a15;">
-                <strong>Payments needing review (<?php echo count($reviewPayments); ?>)</strong>
-                <p style="margin:6px 0 8px;font-size:13px;">These webhook payments did not match the expected amount and were <strong>not</strong> marked paid.</p>
-                <ul style="margin:0;padding-left:18px;font-size:13px;">
-                    <?php foreach ($reviewPayments as $rp): ?>
-                    <li>
-                        <strong><?php echo htmlspecialchars((string) ($rp['reservation_id'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></strong>
-                        &mdash; expected &#8369;<?php echo number_format((float) ($rp['amount'] ?? 0), 2); ?>,
-                        paid <?php echo ($rp['paid_amount'] === null) ? '(unknown)' : '&#8369;' . number_format((float) $rp['paid_amount'], 2); ?>
-                        <?php if (!empty($rp['paid_at'])): ?>
-                            on <?php echo htmlspecialchars((string) $rp['paid_at'], ENT_QUOTES, 'UTF-8'); ?>
-                        <?php endif; ?>
-                    </li>
-                    <?php endforeach; ?>
-                </ul>
+            <div id="proofReviewPanel" class="proof-review" hidden>
+                <h3>GCash proofs waiting for review (<span id="proofReviewCount">0</span>)</h3>
+                <div id="proofReviewList"></div>
             </div>
-            <?php endif; ?>
 
             <!-- Summary Metrics -->
             <div class="metrics-grid">
@@ -115,7 +85,6 @@ try {
                     <option value="paid">Fully paid</option>
                 </select>
                 <button type="button" class="btn-cancel" id="refreshBtn"><i class="fa-solid fa-rotate"></i> Refresh</button>
-                <button type="button" class="btn-cancel" id="syncBtn" title="Check Pending Xendit invoices against the gateway"><i class="fa-solid fa-cloud-arrow-down"></i> Sync Xendit</button>
             </div>
 
             <!-- Payments Table -->
@@ -307,6 +276,7 @@ try {
                 NO_ESTIMATE: "This reservation has no estimated total yet.",
                 NOT_PAYABLE: "This booking is cancelled or rejected, so a payment cannot be recorded.",
                 NOT_MANUAL: "Only payments recorded from this page can be deleted here.",
+                NOT_REVIEWABLE: "This proof can no longer be reviewed. Refresh the page.",
                 INVALID_CSRF_TOKEN: "Your session expired. Reload the page and try again.",
                 UNAUTHORIZED: "Your session expired. Please sign in again.",
                 FORBIDDEN: "You do not have permission to change payments.",
@@ -638,11 +608,19 @@ try {
                 '</tr></thead><tbody>';
 
             payments.forEach(function (p) {
-                const source = p.provider === "manual" ? "Manual" : (p.provider === "xendit" ? "Xendit" : (p.provider || "—"));
+                const source = p.provider === "manual" ? "Manual"
+                    : (p.provider === "gcash" ? "GCash"
+                    : (p.provider === "xendit" ? "Xendit (legacy)" : (p.provider || "—")));
                 const type = p.paymentType === "deposit" ? "Deposit" : (p.paymentType === "full" ? "Full" : (p.paymentType === "partial" ? "Partial" : (p.paymentType || "—")));
                 const amount = p.paidAmount !== null && p.paidAmount !== undefined && Number(p.paidAmount) > 0 ? p.paidAmount : p.amount;
                 const badge = p.status === "Verified" ? "status-paid" : (p.status === "For Review" ? "status-partial" : "status-unpaid");
                 const date = p.paidAt || p.createdAt;
+                const proofLink = p.proofImage
+                    ? '<a class="btn-sm-outline" href="payment_proof.php?id=' + Number(p.id) + '" target="_blank" rel="noopener" title="View proof">View proof</a>'
+                    : '';
+                const deleteBtn = p.canDelete
+                    ? '<button type="button" class="btn-delete-sm" data-delete-payment="' + Number(p.id) + '" title="Delete manual payment"><i class="fa-solid fa-trash"></i></button>'
+                    : '';
 
                 html += '<tr>' +
                     '<td>' + esc(date ? fmtDateTime(date) : "—") + '</td>' +
@@ -651,9 +629,7 @@ try {
                     '<td>' + esc(p.paymentChannel || "—") + '</td>' +
                     '<td class="money-cell">' + money(amount) + '</td>' +
                     '<td><span class="status-badge ' + badge + '">' + esc(p.status || "—") + '</span></td>' +
-                    '<td>' + (p.canDelete
-                        ? '<button type="button" class="btn-delete-sm" data-delete-payment="' + Number(p.id) + '" title="Delete manual payment"><i class="fa-solid fa-trash"></i></button>'
-                        : '') + '</td>' +
+                    '<td><div class="action-btns">' + proofLink + deleteBtn + '</div></td>' +
                     '</tr>';
             });
 
@@ -698,6 +674,123 @@ try {
             }
         }
 
+        /* ---------- GCash proof review ---------- */
+        async function loadProofs() {
+            const panel = $("proofReviewPanel");
+            const list = $("proofReviewList");
+            try {
+                const res = await fetch(API + "?review=1", {
+                    headers: { Accept: "application/json" },
+                    cache: "no-store"
+                });
+                const data = await res.json().catch(function () { return {}; });
+                if (!res.ok || !data.ok) throw new Error(data.reason || "review");
+                renderProofs(data.proofs || []);
+            } catch (err) {
+                panel.hidden = true;
+                list.innerHTML = "";
+            }
+        }
+
+        function renderProofs(proofs) {
+            const panel = $("proofReviewPanel");
+            const list = $("proofReviewList");
+            const count = $("proofReviewCount");
+            count.textContent = String(proofs.length);
+
+            if (!proofs.length) {
+                panel.hidden = true;
+                list.innerHTML = "";
+                return;
+            }
+
+            panel.hidden = false;
+            list.innerHTML = proofs.map(function (p) {
+                const id = Number(p.id);
+                return '' +
+                    '<div class="proof-item">' +
+                        '<a href="payment_proof.php?id=' + id + '" target="_blank" rel="noopener" title="Open proof image">' +
+                            '<img class="proof-thumb" src="payment_proof.php?id=' + id + '" alt="Payment proof for ' + esc(p.reservationId || "") + '">' +
+                        '</a>' +
+                        '<div class="proof-meta">' +
+                            '<div class="proof-title"><strong>' + esc(p.reservationId || "—") + '</strong> <span>' + esc(p.customerName || "—") + '</span></div>' +
+                            '<div class="proof-detail">Amount: <strong>' + money(p.amount) + '</strong> &middot; Ref: <strong>' + esc(p.reference || "—") + '</strong></div>' +
+                            '<div class="proof-detail">Submitted: ' + esc(p.submittedAt ? fmtDateTime(p.submittedAt) : "—") + '</div>' +
+                        '</div>' +
+                        '<div class="proof-actions">' +
+                            '<button type="button" class="btn-sm-record" data-approve="' + id + '">Approve</button>' +
+                            '<button type="button" class="btn-delete-sm" data-reject="' + id + '">Reject</button>' +
+                        '</div>' +
+                    '</div>';
+            }).join("");
+
+            list.querySelectorAll("[data-approve]").forEach(function (btn) {
+                btn.addEventListener("click", function () { approveProof(Number(btn.getAttribute("data-approve"))); });
+            });
+            list.querySelectorAll("[data-reject]").forEach(function (btn) {
+                btn.addEventListener("click", function () { rejectProof(Number(btn.getAttribute("data-reject"))); });
+            });
+        }
+
+        async function approveProof(paymentId) {
+            if (!paymentId) return;
+            if (!(await pdrConfirm("Approve this GCash proof and mark it as verified?", { title: "Approve Payment", confirmText: "Approve" }))) return;
+            try {
+                const res = await fetch(API, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Accept": "application/json",
+                        "X-CSRF-Token": PDR_CSRF_TOKEN
+                    },
+                    body: JSON.stringify({ action: "approve", paymentId: paymentId })
+                });
+                const data = await res.json().catch(function () { return {}; });
+                if (!res.ok || !data.ok) {
+                    showAlert(reasonText(data), "error");
+                    return;
+                }
+                showAlert("Payment approved.", "success");
+                state.picker = [];
+                await loadReservations();
+                await loadProofs();
+                if ($("historyModal").style.display === "flex" && state.historyReservationId) {
+                    await openHistory(state.historyReservationId);
+                }
+            } catch (err) {
+                showAlert("Network error. Please try again.", "error");
+            }
+        }
+
+        async function rejectProof(paymentId) {
+            if (!paymentId) return;
+            const note = window.prompt("Reason for rejection? (shown to the customer)");
+            if (note === null) return;
+            try {
+                const res = await fetch(API, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Accept": "application/json",
+                        "X-CSRF-Token": PDR_CSRF_TOKEN
+                    },
+                    body: JSON.stringify({ action: "reject", paymentId: paymentId, note: String(note).trim() })
+                });
+                const data = await res.json().catch(function () { return {}; });
+                if (!res.ok || !data.ok) {
+                    showAlert(reasonText(data), "error");
+                    return;
+                }
+                showAlert("Payment proof rejected.", "success");
+                await loadProofs();
+                if ($("historyModal").style.display === "flex" && state.historyReservationId) {
+                    await openHistory(state.historyReservationId);
+                }
+            } catch (err) {
+                showAlert("Network error. Please try again.", "error");
+            }
+        }
+
         /* ---------- wiring ---------- */
         function debounce(fn, wait) {
             let timer = null;
@@ -716,42 +809,7 @@ try {
             $("refreshBtn").addEventListener("click", function () {
                 state.picker = [];
                 loadReservations();
-            });
-
-            $("syncBtn").addEventListener("click", async function () {
-                const btn = $("syncBtn");
-                const original = btn.innerHTML;
-                btn.disabled = true;
-                btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Syncing…';
-                try {
-                    const res = await fetch(API, {
-                        method: "POST",
-                        headers: {
-                            "Content-Type": "application/json",
-                            "Accept": "application/json",
-                            "X-CSRF-Token": PDR_CSRF_TOKEN
-                        },
-                        body: JSON.stringify({ action: "sync" })
-                    });
-                    const data = await res.json().catch(function () { return {}; });
-                    if (!res.ok || !data.ok) throw new Error(data.reason || "sync");
-
-                    if (data.settled > 0) {
-                        showAlert("Xendit sync complete: " + data.settled + " paid invoice" + (data.settled === 1 ? "" : "s") + " recorded.", "success");
-                    } else if (data.checked > 0) {
-                        showAlert("Checked " + data.checked + " pending invoice" + (data.checked === 1 ? "" : "s") + " — none were paid yet.", "success");
-                    } else {
-                        showAlert("No pending Xendit invoices to check.", "success");
-                    }
-
-                    state.picker = [];
-                    await loadReservations();
-                } catch (err) {
-                    showAlert("Could not reach Xendit right now. The saved payment data is unchanged.", "error");
-                } finally {
-                    btn.disabled = false;
-                    btn.innerHTML = original;
-                }
+                loadProofs();
             });
 
             $("paymentSearch").addEventListener("input", debounce(function (ev) {
@@ -800,6 +858,7 @@ try {
             });
 
             loadReservations();
+            loadProofs();
         }
 
         document.addEventListener("DOMContentLoaded", init);
