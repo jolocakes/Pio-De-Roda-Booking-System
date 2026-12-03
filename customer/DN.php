@@ -36,7 +36,7 @@ try {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Pio De Roda — Dine-In Menu</title>
+<title>Pio De Roda â€” Dine-In Menu</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,500&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -66,7 +66,6 @@ try {
       </ul>
     </nav>
   </header>
-<a class="back" href="nav.html" aria-label="Back to home">? Back to Home</a>
     </div>
 
     <div class="layout">
@@ -104,11 +103,6 @@ try {
         </div>
       </div>
       <ul class="footer-links">
-        <li><a href="nav.html#home">Home</a></li>
-        <li><a href="nav.html#about">About Us</a></li>
-        <li><a href="nav.html#contact">Contact</a></li>
-        <li><a href="nav.html#guide">Guide</a></li>
-        <li><a href="booking-status.html">Booking Status</a></li>
         <li><a href="privacy.html">Privacy Policy</a></li>
         <li><a href="terms.html">Terms of Service</a></li>
         <li><a href="cancellation.html">Cancellation &amp; Refund Policy</a></li>

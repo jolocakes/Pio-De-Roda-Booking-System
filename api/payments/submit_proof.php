@@ -92,10 +92,6 @@ try {
     if ($paymentType === 'deposit' && $totals['amountPaid'] > 0.009) {
         $fail(409, 'DEPOSIT_NOT_ALLOWED');
     }
-    // The first payment must be the required fixed deposit.
-    if ($paymentType === 'full' && $totals['amountPaid'] <= 0.009) {
-        $fail(409, 'DEPOSIT_REQUIRED');
-    }
 
     $reference = (string) ($_POST['reference'] ?? '');
     if (pdrGcashReferenceError($reference) !== null) {
@@ -114,7 +110,7 @@ try {
     $amounts = pdrGcashAmounts(
         (float) $totals['estimatedTotal'],
         (float) $totals['amountPaid'],
-        (float) ($config['deposit_amount'] ?? 2000.00)
+        (int) ($config['deposit_percent'] ?? 50)
     );
     $amount = pdrGcashPayableAmount($amounts, $paymentType);
     if ($amount <= 0) {

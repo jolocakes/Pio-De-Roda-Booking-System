@@ -157,7 +157,7 @@ if ($method === 'GET') {
                    FROM payments p
                    JOIN reservations r ON r.reservation_id = p.reservation_id
                   WHERE p.status = 'For Review' AND p.provider = 'gcash'
-                  ORDER BY p.id ASC"
+                  ORDER BY p.created_at DESC, p.id DESC"
             );
 
             $proofs = [];
@@ -261,7 +261,16 @@ if ($method === 'GET') {
                       WHERE p.reservation_id = r.reservation_id AND p.status = 'Verified') AS payment_count
                FROM reservations r
               WHERE {$whereSql}
-              ORDER BY (balance_calc > 0) DESC, r.event_date DESC, r.reservation_id DESC
+              
+                ORDER BY (
+                    SELECT MAX(p.created_at)
+                    FROM payments p
+                    WHERE p.reservation_id = r.reservation_id
+                    AND p.status IN ('Verified', 'For Review')
+                ) DESC,
+                r.event_date DESC,
+                r.reservation_id DESC
+
               LIMIT {$perPage} OFFSET {$offset}"
         );
         $listStmt->execute($params);

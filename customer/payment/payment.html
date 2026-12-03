@@ -68,13 +68,13 @@
           <div id="qrMissing" class="notice" hidden>GCash QR is not configured yet. Please contact the restaurant.</div>
 
           <form id="payForm" enctype="multipart/form-data">
-            <label class="choice" id="fullChoice">
+            <label class="choice">
               <input type="radio" name="paymentType" value="full" checked />
-              <span><strong>Pay remaining balance</strong> <span id="fullAmt" class="amt"></span></span>
+              <span><strong>Pay full balance</strong> <span id="fullAmt" class="amt"></span></span>
             </label>
             <label class="choice" id="depositChoice">
               <input type="radio" name="paymentType" value="deposit" />
-              <span><strong>Pay required deposit</strong> <span id="depAmt" class="amt"></span><br><small class="muted">Non-refundable. Required before your booking is secured.</small></span>
+              <span><strong>Pay deposit (<span id="depPct">50</span>%)</strong> <span id="depAmt" class="amt"></span></span>
             </label>
 
             <p class="muted small">Scan the QR with your GCash app, then enter the reference number and upload your receipt.</p>
@@ -83,15 +83,9 @@
             <label>GCash reference number
               <input type="text" name="reference" id="reference" maxlength="32" required autocomplete="off" />
             </label>
-            <div class="file-field">
-              <span class="file-label">Proof of payment</span>
-              <label class="file-picker" for="proof">
-                <span class="file-picker-btn">Choose file</span>
-                <span class="file-picker-name" id="proofName">No file chosen</span>
-                <input type="file" name="proof" id="proof" accept="image/jpeg,image/png,image/webp" required />
-              </label>
-              <small class="muted">JPEG, PNG, or WebP. Max 5 MB.</small>
-            </div>
+            <label>Proof of payment
+              <input type="file" name="proof" id="proof" accept="image/jpeg,image/png,image/webp" required />
+            </label>
 
             <button type="submit" class="btn-primary" id="payBtn">Submit payment proof</button>
           </form>

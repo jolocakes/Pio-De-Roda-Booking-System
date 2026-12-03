@@ -11,8 +11,6 @@ return [
     'account_number'  => '',
     'qr_image'        => 'GcashQR.jpg',                      // project-root relative
     'demo_mode'       => true,                               // false once the client QR is live
-    // Fixed non-refundable deposit required as the first payment (PHP). Capped
-    // to the remaining balance when the booking total is smaller.
-    'deposit_amount'  => 2000.00,
+    'deposit_percent' => 50,
     'max_proof_bytes' => 5 * 1024 * 1024,
 ];
